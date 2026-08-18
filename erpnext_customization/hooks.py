@@ -256,3 +256,25 @@ app_license = "mit"
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
 
+
+fixtures = [
+    {
+        "dt": "Custom Field",
+        "filters": [
+            ["module", "=", "ERP Next Customization"]
+        ]
+    }
+]
+
+doctype_js = {
+    "Purchase Invoice": "public/js/purchase_invoice.js"
+}
+
+scheduler_events = {
+    "cron": {
+        "*/30 * * * *": [
+            "erpnext_customization.utils.scheduler.update_payment_status"
+        ]
+    }
+}
+

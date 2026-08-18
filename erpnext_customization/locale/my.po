@@ -1,0 +1,20 @@
+# Burmese translations for ERP Next Customization.
+# Copyright (C) 2026 Karthikeyan
+# This file is distributed under the same license as the ERP Next Customization project.
+# FIRST AUTHOR <EMAIL@ADDRESS>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: ERP Next Customization VERSION\n"
+"Report-Msgid-Bugs-To: karthikeyan.n02468@gmail.com\n"
+"POT-Creation-Date: 2026-08-12 12:33+0553\n"
+"PO-Revision-Date: 2026-08-12 12:33+0553\n"
+"Last-Translator: karthikeyan.n02468@gmail.com\n"
+"Language: my\n"
+"Language-Team: karthikeyan.n02468@gmail.com\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.16.0\n"
+

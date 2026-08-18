@@ -1,0 +1,215 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "BTL-.#####",
+ "creation": "2026-08-12 16:58:25.641228",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "transaction_information_section",
+  "transaction_id",
+  "transaction_date",
+  "status",
+  "payment_request_id",
+  "erpnext_document_section",
+  "erp_site",
+  "erp_doctype",
+  "erp_document",
+  "otp_information_section",
+  "otp_status",
+  "otp_verified_at",
+  "payment_details_section",
+  "invoice_amount",
+  "transaction_amount",
+  "currency",
+  "source_account",
+  "beneficiary_account",
+  "mode_of_payment",
+  "bank_response_section",
+  "bank_request_id",
+  "bank_transaction_id",
+  "bank_response_code",
+  "bank_response_message",
+  "response_timestamp"
+ ],
+ "fields": [
+  {
+   "fieldname": "transaction_information_section",
+   "fieldtype": "Section Break",
+   "label": "Transaction Information"
+  },
+  {
+   "fieldname": "transaction_id",
+   "fieldtype": "Data",
+   "label": "Transaction ID",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "transaction_date",
+   "fieldtype": "Datetime",
+   "label": "Transaction Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Initiated\nProcessing\nCompleted\nFailed\nRejected\nError",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_request_id",
+   "fieldtype": "Data",
+   "label": "Payment Request ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_details_section",
+   "fieldtype": "Section Break",
+   "label": "Payment Details"
+  },
+  {
+   "fieldname": "invoice_amount",
+   "fieldtype": "Currency",
+   "label": "Invoice Amount",
+   "read_only": 1
+  },
+  {
+   "fieldname": "transaction_amount",
+   "fieldtype": "Currency",
+   "label": "Transaction Amount",
+   "read_only": 1
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Data",
+   "label": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "beneficiary_account",
+   "fieldtype": "Data",
+   "label": "Beneficiary Account",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mode_of_payment",
+   "fieldtype": "Select",
+   "label": "Mode of Payment",
+   "options": "NEFT\nRTGS\nIMPS\nUPI",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bank_response_section",
+   "fieldtype": "Section Break",
+   "label": "Bank Response"
+  },
+  {
+   "fieldname": "bank_request_id",
+   "fieldtype": "Data",
+   "label": "Bank Request ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bank_transaction_id",
+   "fieldtype": "Data",
+   "label": "Bank Transaction ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bank_response_code",
+   "fieldtype": "Data",
+   "label": "Bank Response Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bank_response_message",
+   "fieldtype": "Small Text",
+   "label": "Bank Response Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "response_timestamp",
+   "fieldtype": "Datetime",
+   "label": "Response Timestamp",
+   "read_only": 1
+  },
+  {
+   "fieldname": "otp_information_section",
+   "fieldtype": "Section Break",
+   "label": "OTP Information"
+  },
+  {
+   "fieldname": "otp_status",
+   "fieldtype": "Select",
+   "label": "OTP status",
+   "options": "Pending\nVerified\nFailed\nExpired",
+   "read_only": 1
+  },
+  {
+   "fieldname": "otp_verified_at",
+   "fieldtype": "Datetime",
+   "label": "OTP Verified at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "erpnext_document_section",
+   "fieldtype": "Section Break",
+   "label": "ERPNext Document"
+  },
+  {
+   "fieldname": "erp_site",
+   "fieldtype": "Data",
+   "label": "ERP Site",
+   "read_only": 1
+  },
+  {
+   "fieldname": "erp_doctype",
+   "fieldtype": "Data",
+   "label": "ERP Doctype",
+   "read_only": 1
+  },
+  {
+   "fieldname": "erp_document",
+   "fieldtype": "Data",
+   "label": "ERP Document",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_account",
+   "fieldtype": "Data",
+   "label": "Source Account",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-08-15 19:45:49.671261",
+ "modified_by": "Administrator",
+ "module": "ERP Next Customization",
+ "name": "Bank Transaction Log",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
