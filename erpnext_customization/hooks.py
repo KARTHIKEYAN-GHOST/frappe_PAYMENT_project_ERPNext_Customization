@@ -272,7 +272,7 @@ doctype_js = {
 
 scheduler_events = {
     "cron": {
-        "*/30 * * * *": [
+        "*/10 * * * *": [
             "erpnext_customization.utils.scheduler.update_payment_status"
         ]
     }

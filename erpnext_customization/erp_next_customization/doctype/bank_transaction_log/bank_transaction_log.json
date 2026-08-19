@@ -55,6 +55,7 @@
   {
    "fieldname": "status",
    "fieldtype": "Select",
+   "in_list_view": 1,
    "label": "Status",
    "options": "Initiated\nProcessing\nCompleted\nFailed\nRejected\nError",
    "read_only": 1
@@ -79,6 +80,7 @@
   {
    "fieldname": "transaction_amount",
    "fieldtype": "Currency",
+   "in_list_view": 1,
    "label": "Transaction Amount",
    "read_only": 1
   },
@@ -144,6 +146,7 @@
   {
    "fieldname": "otp_status",
    "fieldtype": "Select",
+   "in_list_view": 1,
    "label": "OTP status",
    "options": "Pending\nVerified\nFailed\nExpired",
    "read_only": 1
@@ -187,7 +190,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-15 19:45:49.671261",
+ "modified": "2026-08-18 15:12:13.644217",
  "modified_by": "Administrator",
  "module": "ERP Next Customization",
  "name": "Bank Transaction Log",
