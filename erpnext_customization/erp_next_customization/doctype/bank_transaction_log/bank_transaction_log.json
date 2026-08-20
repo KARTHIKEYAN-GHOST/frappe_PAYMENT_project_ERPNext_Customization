@@ -57,7 +57,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Status",
-   "options": "Initiated\nProcessing\nCompleted\nFailed\nRejected\nError",
+   "options": "Not Initiated\nInitiated\nCompleted\nFailed\nRejected\nError",
    "read_only": 1
   },
   {
@@ -175,22 +175,22 @@
    "read_only": 1
   },
   {
-   "fieldname": "erp_document",
-   "fieldtype": "Data",
-   "label": "ERP Document",
-   "read_only": 1
-  },
-  {
    "fieldname": "source_account",
    "fieldtype": "Data",
    "label": "Source Account",
+   "read_only": 1
+  },
+  {
+   "fieldname": "erp_document",
+   "fieldtype": "Data",
+   "label": "Purchase Invoice",
    "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-18 15:12:13.644217",
+ "modified": "2026-08-20 12:28:06.078242",
  "modified_by": "Administrator",
  "module": "ERP Next Customization",
  "name": "Bank Transaction Log",

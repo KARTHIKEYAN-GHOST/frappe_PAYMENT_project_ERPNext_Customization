@@ -58,19 +58,13 @@ def call_integration_api(method, payload):
         frappe.throw("Integration site returned an invalid response.")
 
     data = result.get("message")
-    if not data:
+
+    if not data or not isinstance(data, dict):
         frappe.log_error(
             title="Invalid Integration API Response",
             message=frappe.as_json(result),
         )
         frappe.throw("Integration site returned an unexpected response.")
-
-    if not isinstance(data, dict):
-        frappe.log_error(
-            title="Invalid Integration API Data",
-            message=frappe.as_json(data),
-        )
-        frappe.throw("Integration site returned invalid payment data.")
 
     if not data.get("success"):
         frappe.throw(data.get("message", "Integration request failed."))
@@ -78,7 +72,7 @@ def call_integration_api(method, payload):
     return data
 
 def validate_source_account(source_account, purchase_invoice):
-    source_account_doc = frappe.db.get_value(
+    account = frappe.db.get_value(
         "Bank Account",
         source_account,
         [
@@ -94,25 +88,25 @@ def validate_source_account(source_account, purchase_invoice):
         as_dict=True,
     )
 
-    if not source_account_doc:
+    if not account:
         frappe.throw("Selected company Bank Account does not exist.")
 
-    if not source_account_doc.is_company_account:
+    if not account.is_company_account:
         frappe.throw("Selected source account is not a company Bank Account.")
 
-    if source_account_doc.company != purchase_invoice.company:
+    if account.company != purchase_invoice.company:
         frappe.throw("Selected company Bank Account does not belong to the Purchase Invoice company.")
 
-    if source_account_doc.disabled:
+    if account.disabled:
         frappe.throw("Selected company Bank Account is disabled.")
 
-    if not source_account_doc.bank_account_no:
+    if not account.bank_account_no:
         frappe.throw("Selected company Bank Account does not have a bank account number.")
 
-    return source_account_doc
+    return account
 
 def validate_beneficiary_account(beneficiary_account, purchase_invoice):
-    beneficiary_account_doc = frappe.db.get_value(
+    account = frappe.db.get_value(
         "Bank Account",
         beneficiary_account,
         [
@@ -129,34 +123,25 @@ def validate_beneficiary_account(beneficiary_account, purchase_invoice):
         as_dict=True,
     )
 
-    if not beneficiary_account_doc:
+    if not account:
         frappe.throw("Selected seller Bank Account does not exist.")
 
-    if beneficiary_account_doc.is_company_account:
+    if account.is_company_account:
         frappe.throw("Seller Bank Account cannot be a company Bank Account.")
 
-    if beneficiary_account_doc.party_type != "Supplier":
+    if account.party_type != "Supplier":
         frappe.throw("Selected beneficiary account must belong to a Supplier.")
 
-    if beneficiary_account_doc.party != purchase_invoice.supplier:
+    if account.party != purchase_invoice.supplier:
         frappe.throw("Selected seller Bank Account does not belong to the Purchase Invoice supplier.")
 
-    if beneficiary_account_doc.disabled:
+    if account.disabled:
         frappe.throw("Selected seller Bank Account is disabled.")
 
-    if not beneficiary_account_doc.bank_account_no:
+    if not account.bank_account_no:
         frappe.throw("Selected seller Bank Account does not have a bank account number.")
 
-    return beneficiary_account_doc
-
-def calculate_invoice_payment_status(purchase_invoice, new_amount_paid):
-    grand_total = flt(purchase_invoice.grand_total or 0)
-    new_amount_paid = flt(new_amount_paid)
-
-    if new_amount_paid >= grand_total:
-        return "Completed"
-
-    return "Partially Paid"
+    return account
 
 def get_transaction_child_name(invoice_name, transaction_id):
     if not invoice_name or not transaction_id:
@@ -174,10 +159,7 @@ def get_transaction_child_name(invoice_name, transaction_id):
     )
 
 def upsert_purchase_invoice_transaction(invoice_name, transaction_id, transaction_date, transaction_status, otp_status, transaction_amount, beneficiary_account):
-    if not invoice_name:
-        return
-
-    if not transaction_id:
+    if not invoice_name or not transaction_id:
         return
 
     child_name = get_transaction_child_name(
@@ -244,20 +226,20 @@ def get_payment_accounts(invoice):
     if purchase_invoice.docstatus != 1:
         frappe.throw("Purchase Invoice must be submitted.")
 
-    company = purchase_invoice.company
-    supplier = purchase_invoice.supplier
-
-    if not company:
+    if not purchase_invoice.company:
         frappe.throw("Purchase Invoice does not have a company.")
 
-    if not supplier:
+    if not purchase_invoice.supplier:
         frappe.throw("Purchase Invoice does not have a supplier.")
+
+    if purchase_invoice.custom_bank_payment_status in ("OTP Pending", "Processing", "Completed"):
+        frappe.throw("A bank payment is already active for this Purchase Invoice.")
 
     company_bank_accounts = frappe.get_all(
         "Bank Account",
         filters={
             "is_company_account": 1,
-            "company": company,
+            "company": purchase_invoice.company,
             "disabled": 0,
         },
         fields=[
@@ -277,7 +259,7 @@ def get_payment_accounts(invoice):
         filters={
             "is_company_account": 0,
             "party_type": "Supplier",
-            "party": supplier,
+            "party": purchase_invoice.supplier,
             "disabled": 0,
         },
         fields=[
@@ -285,8 +267,6 @@ def get_payment_accounts(invoice):
             "account_name",
             "bank",
             "bank_account_no",
-            "bank",
-            "account",
             "party_type",
             "party",
         ],
@@ -297,14 +277,14 @@ def get_payment_accounts(invoice):
         frappe.throw("No active company Bank Accounts are configured for this company.")
 
     if not beneficiary_accounts:
-        frappe.throw(f"No active Bank Accounts are configured for supplier {supplier}.")
+        frappe.throw(f"No active Bank Accounts are configured for supplier {purchase_invoice.supplier}.")
 
     amount_paid = flt(purchase_invoice.custom_amount_paid or 0)
     outstanding_amount = flt(purchase_invoice.outstanding_amount or 0)
 
     return {
-        "company": company,
-        "supplier": supplier,
+        "company": purchase_invoice.company,
+        "supplier": purchase_invoice.supplier,
         "bank_accounts": company_bank_accounts,
         "beneficiary_accounts": beneficiary_accounts,
         "amount_paid": amount_paid,
@@ -342,19 +322,12 @@ def start_bank_payment(invoice, amount, source_account, beneficiary_account):
     if purchase_invoice.docstatus != 1:
         frappe.throw("Bank payment can only be initiated for a submitted Purchase Invoice.")
 
-    current_payment_status = purchase_invoice.custom_bank_payment_status
-
-    if current_payment_status == "Processing":
-        frappe.throw("A bank payment is already being processed for this Purchase Invoice.")
-
-    if current_payment_status == "Completed":
-        frappe.throw("Bank payment has already been completed for this Purchase Invoice.")
+    if purchase_invoice.custom_bank_payment_status in ("OTP Pending", "Processing", "Completed"):
+        frappe.throw("A bank payment is already active for this Purchase Invoice.")
 
     outstanding_amount = flt(purchase_invoice.outstanding_amount or 0)
-    amount_paid = flt(purchase_invoice.custom_amount_paid or 0)
 
-    if outstanding_amount <= 0:
-        frappe.throw("This Purchase Invoice has no outstanding amount.")
+    amount_paid = flt(purchase_invoice.custom_amount_paid or 0)
 
     remaining_amount = max(outstanding_amount - amount_paid, 0)
 
@@ -374,7 +347,7 @@ def start_bank_payment(invoice, amount, source_account, beneficiary_account):
         purchase_invoice,
     )
 
-    request_id = frappe.generate_hash(length=20)
+    request_id = frappe.generate_hash(length=10)
 
     payload = {
         "request_id": request_id,
@@ -425,8 +398,9 @@ def start_bank_payment(invoice, amount, source_account, beneficiary_account):
         beneficiary_account=beneficiary_account,
     )
 
-    purchase_invoice.db_set("custom_bank_payment_status", "Not Initiated")
-    purchase_invoice.db_set("custom_integration_request_id", data.get("request_id"))
+    purchase_invoice.db_set("custom_bank_payment_status", "OTP Pending", update_modified=True)
+
+    purchase_invoice.db_set("custom_integration_request_id", data.get("request_id"), update_modified=True)
 
     return {
         "success": True,
@@ -469,9 +443,7 @@ def validate_bank_payment_otp(invoice, payment_request, otp, transaction_log, so
     if purchase_invoice.docstatus != 1:
         frappe.throw("Purchase Invoice must be submitted.")
 
-    current_payment_status = purchase_invoice.custom_bank_payment_status
-
-    if current_payment_status == "Completed":
+    if purchase_invoice.custom_bank_payment_status == "Completed":
         frappe.throw("Bank payment has already been completed for this Purchase Invoice.")
 
     log = frappe.get_doc(
@@ -491,15 +463,9 @@ def validate_bank_payment_otp(invoice, payment_request, otp, transaction_log, so
     if log.beneficiary_account != beneficiary_account:
         frappe.throw("Selected seller Bank Account does not match the transaction log.")
 
-    source_account_doc = validate_source_account(
-        source_account,
-        purchase_invoice,
-    )
+    validate_source_account(source_account, purchase_invoice)
 
-    beneficiary_account_doc = validate_beneficiary_account(
-        beneficiary_account,
-        purchase_invoice,
-    )
+    validate_beneficiary_account(beneficiary_account, purchase_invoice)
 
     otp_data = call_integration_api(
         "integration.integration.api.payment.validate_otp",
@@ -509,42 +475,13 @@ def validate_bank_payment_otp(invoice, payment_request, otp, transaction_log, so
         },
     )
 
-    payment_data = call_integration_api(
-        "integration.integration.api.payment.submit_payment_details",
-        {
-            "payment_request": payment_request,
-            "source_account": source_account_doc.bank_account_no,
-            "beneficiary_account": beneficiary_account_doc.bank_account_no,
-            "amount": log.transaction_amount,
-            "currency": log.currency,
-            "mode_of_payment": log.mode_of_payment,
-        },
-    )
+    if (
+        str(otp_data.get("otp_status") or "").strip().upper() != "VERIFIED"):
+        frappe.throw("OTP was not successfully verified.")
 
     log.otp_status = otp_data.get("otp_status")
     log.otp_verified_at = otp_data.get("otp_verified_at")
-    log.bank_request_id = payment_data.get("bank_request_id")
-    log.bank_transaction_id = payment_data.get("bank_transaction_id")
-    log.bank_response_code = payment_data.get("bank_response_code")
-    log.bank_response_message = payment_data.get("bank_response_message")
-
-    payment_status = payment_data.get("payment_status")
-
-    if payment_status == "Completed":
-        log.status = "Completed"
-    elif payment_status == "Pending":
-        log.status = "Pending"
-    elif payment_status == "Processing":
-        log.status = "Processing"
-    elif payment_status == "Rejected":
-        log.status = "Rejected"
-    elif payment_status == "Failed":
-        log.status = "Failed"
-    elif payment_status == "Error":
-        log.status = "Error"
-    else:
-        log.status = "Processing"
-
+    log.status = "Initiated"
     log.save(ignore_permissions=True)
 
     upsert_purchase_invoice_transaction(
@@ -557,40 +494,17 @@ def validate_bank_payment_otp(invoice, payment_request, otp, transaction_log, so
         beneficiary_account=log.beneficiary_account,
     )
 
-    if payment_status == "Completed":
-        old_amount_paid = flt(purchase_invoice.custom_amount_paid or 0)
-        transaction_amount = flt(log.transaction_amount or 0)
-        new_amount_paid = old_amount_paid + transaction_amount
-        grand_total = flt(purchase_invoice.grand_total or 0)
+    purchase_invoice.db_set("custom_bank_payment_status", "Processing", update_modified=True)
 
-        if new_amount_paid > grand_total:
-            new_amount_paid = grand_total
-
-        invoice_payment_status = calculate_invoice_payment_status(
-            purchase_invoice,
-            new_amount_paid,
-        )
-
-        purchase_invoice.db_set("custom_amount_paid", new_amount_paid)
-        purchase_invoice.db_set("custom_bank_payment_status", invoice_payment_status)
-    else:
-        invoice_payment_status = payment_status
-        if payment_status:
-            purchase_invoice.db_set("custom_bank_payment_status", payment_status)
+    frappe.logger().info(f"OTP verified. Payment execution deferred to Integration scheduler. Transaction={log.name}, Payment Request={payment_request}")
 
     return {
         "success": True,
         "request_id": otp_data.get("request_id"),
         "otp_status": otp_data.get("otp_status"),
-        "payment_status": invoice_payment_status,
-        "bank_payment_status": payment_status,
-        "amount_paid": flt(purchase_invoice.custom_amount_paid or 0),
-        "outstanding_amount": flt(purchase_invoice.outstanding_amount or 0),
-        "transaction_amount": flt(log.transaction_amount or 0),
+        "payment_status": otp_data.get("payment_status"),
+        "otp_verified_at": otp_data.get("otp_verified_at"),
         "transaction_log": log.name,
-        "bank_request_id": payment_data.get("bank_request_id"),
-        "bank_transaction_id": payment_data.get("bank_transaction_id"),
-        "bank_response_code": payment_data.get("bank_response_code"),
-        "bank_response_message": payment_data.get("bank_response_message"),
-        "processed_at": payment_data.get("processed_at"),
+        "bank_payment_started": False,
+        "message": ("OTP verified successfully. Payment request is queued for processing."),
     }

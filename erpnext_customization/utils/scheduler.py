@@ -1,6 +1,6 @@
 import requests
 import frappe
-from frappe.utils import flt
+from frappe.utils import flt, get_datetime, now_datetime
 
 INTEGRATION_SITE = "http://integration.site:8000"
 
@@ -10,7 +10,9 @@ def get_integration_headers():
     api_secret = credentials.api_secret
 
     if not api_key or not api_secret:
-        raise RuntimeError("Integration Site API credentials are not configured.")
+        raise RuntimeError(
+            "Integration Site API credentials are not configured."
+        )
 
     return {
         "Authorization": f"token {api_key}:{api_secret}",
@@ -21,11 +23,10 @@ def get_integration_headers():
 def call_integration_api(method, payload):
     url = f"{INTEGRATION_SITE}/api/method/{method}"
     try:
-        headers = get_integration_headers()
         response = requests.post(
             url,
             json=payload,
-            headers=headers,
+            headers=get_integration_headers(),
             timeout=30,
         )
     except requests.RequestException:
@@ -100,13 +101,10 @@ def get_transaction_child_name(invoice_name, transaction_id):
     )
 
 def update_purchase_invoice_transaction(log):
-    if not log.erp_document:
-        return
-
-    if log.erp_doctype != "Purchase Invoice":
-        return
-
-    if not log.transaction_id:
+    if (
+        log.erp_doctype != "Purchase Invoice"
+        or not log.erp_document
+        or not log.transaction_id):
         return
 
     child_name = get_transaction_child_name(
@@ -129,12 +127,6 @@ def update_purchase_invoice_transaction(log):
             child_name,
             values,
             update_modified=True,
-        )
-        frappe.logger().info(
-            "Purchase Invoice transaction child row updated: "
-            f"Invoice={log.erp_document}, "
-            f"Transaction={log.transaction_id}, "
-            f"Child={child_name}"
         )
         return
 
@@ -160,21 +152,32 @@ def update_purchase_invoice_transaction(log):
             "parenttype": "Purchase Invoice",
             "parentfield": "custom_transaction_details",
             "idx": last_idx + 1,
-            "transaction_id": log.transaction_id,
-            "transaction_date": log.transaction_date,
-            "transaction_status": log.status,
-            "otp_status": log.otp_status,
-            "transaction_amount": flt(log.transaction_amount or 0),
-            "beneficiary_account": log.beneficiary_account,
+            **values,
         }
     )
 
     child.insert(ignore_permissions=True)
-    frappe.logger().info(
-        "Purchase Invoice transaction child row created: "
-        f"Invoice={log.erp_document}, "
-        f"Transaction={log.transaction_id}, "
-        f"Child={child.name}"
+
+def update_purchase_invoice_status( invoice_name, status, amount_paid=None):
+    if not invoice_name:
+        return
+
+    invoice = frappe.get_doc(
+        "Purchase Invoice",
+        invoice_name,
+    )
+
+    if amount_paid is not None:
+        invoice.db_set(
+            "custom_amount_paid",
+            flt(amount_paid),
+            update_modified=True,
+        )
+
+    invoice.db_set(
+        "custom_bank_payment_status",
+        status,
+        update_modified=True,
     )
 
 def update_purchase_invoice_payment(invoice_name, payment_amount):
@@ -186,46 +189,158 @@ def update_purchase_invoice_payment(invoice_name, payment_amount):
     payment_amount = flt(payment_amount or 0)
     grand_total = flt(invoice.grand_total or 0)
 
-    new_amount_paid = current_amount_paid + payment_amount
-    if new_amount_paid > grand_total:
-        new_amount_paid = grand_total
+    new_amount_paid = min(current_amount_paid + payment_amount, grand_total)
 
-    invoice.db_set("custom_amount_paid", new_amount_paid)
+    payment_status = (
+        "Completed"
+        if new_amount_paid >= grand_total
+        else "Partially Paid"
+    )
 
-    if new_amount_paid >= grand_total:
-        payment_status = "Completed"
-    else:
-        payment_status = "Partially Paid"
+    invoice.db_set(
+        "custom_amount_paid",
+        new_amount_paid,
+        update_modified=True,
+    )
 
-    invoice.db_set("custom_bank_payment_status", payment_status)
+    invoice.db_set(
+        "custom_bank_payment_status",
+        payment_status,
+        update_modified=True,
+    )
 
     return {
         "amount_paid": new_amount_paid,
         "grand_total": grand_total,
-        "outstanding_amount": flt(invoice.outstanding_amount),
+        "outstanding_amount": flt(
+            invoice.outstanding_amount
+        ),
         "payment_status": payment_status,
     }
 
 def update_transaction_bank_details(log, response):
-    changed = False
-
     if response.get("bank_request_id"):
-        log.bank_request_id = response.get("bank_request_id")
-        changed = True
+        log.bank_request_id = (
+            response.get("bank_request_id")
+        )
 
     if response.get("bank_transaction_id"):
-        log.bank_transaction_id = response.get("bank_transaction_id")
-        changed = True
+        log.bank_transaction_id = (
+            response.get("bank_transaction_id")
+        )
 
     if response.get("bank_response_code"):
-        log.bank_response_code = response.get("bank_response_code")
-        changed = True
+        log.bank_response_code = (
+            response.get("bank_response_code")
+        )
 
     if response.get("bank_response_message"):
-        log.bank_response_message = response.get("bank_response_message")
-        changed = True
+        log.bank_response_message = (
+            response.get("bank_response_message")
+        )
 
-    return changed
+def map_otp_status(value):
+    return {
+        "PENDING": "Pending",
+        "VERIFIED": "Verified",
+        "FAILED": "Failed",
+        "EXPIRED": "Expired",
+    }.get(
+        str(value or "").strip().upper()
+    )
+
+def map_payment_status(value):
+    return {
+        "INITIATED": "Initiated",
+        "PROCESSING": "Processing",
+        "PENDING": "Pending",
+        "COMPLETED": "Completed",
+        "FAILED": "Failed",
+        "REJECTED": "Rejected",
+        "ERROR": "Error",
+        "EXPIRED": "Expired",
+    }.get(
+        str(value or "").strip().upper()
+    )
+
+def check_otp_expiry(log, response):
+    otp_status = str(response.get("otp_status") or "").strip().upper()
+
+    if otp_status == "EXPIRED":
+        log.otp_status = "Expired"
+        log.status = "Expired"
+
+        log.save(
+            ignore_permissions=True
+        )
+
+        update_purchase_invoice_status(
+            log.erp_document,
+            "Expired",
+        )
+
+        update_purchase_invoice_transaction(
+            log
+        )
+
+        return True
+
+    if otp_status != "PENDING":
+        return False
+
+    otp_expires_at = response.get(
+        "otp_expires_at"
+    )
+
+    if not otp_expires_at:
+        frappe.log_error(
+            title="Bank Payment Scheduler - Missing OTP Expiry",
+            message=(
+                f"Transaction Log: {log.name}\n"
+                f"Payment Request: "
+                f"{log.payment_request_id}"
+            ),
+        )
+        return False
+
+    try:
+        expiry_time = get_datetime(
+            otp_expires_at
+        )
+    except Exception:
+        frappe.log_error(
+            title="Bank Payment Scheduler - Invalid OTP Expiry",
+            message=(
+                f"Transaction Log: {log.name}\n"
+                f"Payment Request: "
+                f"{log.payment_request_id}\n"
+                f"otp_expires_at: "
+                f"{otp_expires_at}\n\n"
+                f"{frappe.get_traceback()}"
+            ),
+        )
+        return False
+
+    if now_datetime() >= expiry_time:
+        log.otp_status = "Expired"
+        log.status = "Expired"
+
+        log.save(
+            ignore_permissions=True
+        )
+
+        update_purchase_invoice_status(
+            log.erp_document,
+            "Expired",
+        )
+
+        update_purchase_invoice_transaction(
+            log
+        )
+
+        return True
+
+    return False
 
 def process_transaction_log(log):
     if not log.payment_request_id:
@@ -248,122 +363,192 @@ def process_transaction_log(log):
     if not response:
         return
 
-    payment_status = response.get("payment_status")
+    if check_otp_expiry(
+        log,
+        response,
+    ):
+        return
+
+    payment_status = str(
+        response.get("payment_status") or ""
+    ).strip().upper()
+
     if not payment_status:
         frappe.log_error(
             title="Bank Payment Scheduler - Missing Payment Status",
             message=(
                 f"Transaction Log: {log.name}\n"
-                f"Response: {frappe.as_json(response)}"
+                f"Response: "
+                f"{frappe.as_json(response)}"
             ),
         )
         return
 
-    payment_status = str(payment_status).strip().upper()
-    previous_status = str(log.status or "").strip().upper()
+    locked = frappe.db.sql(
+        """
+        SELECT name
+        FROM `tabBank Transaction Log`
+        WHERE name = %s
+        FOR UPDATE
+        """,
+        log.name,
+    )
+
+    if not locked:
+        return
+
+    log.reload()
+
+    previous_status = str(
+        log.status or ""
+    ).strip().upper()
 
     update_transaction_bank_details(
         log,
         response,
     )
 
-    if payment_status == "PENDING":
-        log.status = "Pending"
-        log.save(ignore_permissions=True)
-        update_purchase_invoice_transaction(log)
+    integration_otp_status = map_otp_status(
+        response.get("otp_status")
+    )
+
+    if integration_otp_status:
+        log.otp_status = (
+            integration_otp_status
+        )
+
+    mapped_status = map_payment_status(
+        payment_status
+    )
+
+    if payment_status == "NOT_FOUND":
+        mapped_status = "Error"
+
+    if not mapped_status:
+        frappe.log_error(
+            title="Bank Payment Scheduler - Unknown Payment Status",
+            message=(
+                f"Transaction Log: {log.name}\n"
+                f"Payment Request: "
+                f"{log.payment_request_id}\n"
+                f"Payment Status: "
+                f"{payment_status}\n"
+                f"Response: "
+                f"{frappe.as_json(response)}"
+            ),
+        )
+        frappe.db.rollback()
         return
 
-    if payment_status == "PROCESSING":
-        log.status = "Processing"
-        log.save(ignore_permissions=True)
-        update_purchase_invoice_transaction(log)
-        return
-
-    if payment_status == "FAILED":
-        log.status = "Failed"
-        log.save(ignore_permissions=True)
-        update_purchase_invoice_transaction(log)
-        return
-
-    if payment_status == "REJECTED":
-        log.status = "Rejected"
-        log.save(ignore_permissions=True)
-        update_purchase_invoice_transaction(log)
-        return
-
-    if payment_status == "ERROR":
-        log.status = "Error"
-        log.save(ignore_permissions=True)
-        update_purchase_invoice_transaction(log)
-        return
+    log.status = mapped_status
 
     if payment_status == "NOT_FOUND":
         log.status = "Error"
+
         log.bank_response_message = (
-            response.get("bank_response_message")
-            or "Payment was not found in the Mock Bank."
+            response.get(
+                "bank_response_message"
+            )
+            or "Payment was not found in the Integration record."
         )
-        log.save(ignore_permissions=True)
-        update_purchase_invoice_transaction(log)
+
+        log.save(
+            ignore_permissions=True
+        )
+
+        update_purchase_invoice_status(
+            log.erp_document,
+            "Failed",
+        )
+
+        update_purchase_invoice_transaction(
+            log
+        )
+
         return
 
     if payment_status == "COMPLETED":
-        is_first_completion = previous_status != "COMPLETED"
-        log.status = "Completed"
-        log.save(ignore_permissions=True)
-        update_purchase_invoice_transaction(log)
+        if previous_status == "COMPLETED":
+            frappe.db.rollback()
+            return
+
+        log.save(
+            ignore_permissions=True
+        )
+
+        update_purchase_invoice_transaction(
+            log
+        )
 
         if (
-            is_first_completion
-            and log.erp_doctype == "Purchase Invoice"
+            log.erp_doctype == "Purchase Invoice"
             and log.erp_document
         ):
-            try:
-                payment_result = update_purchase_invoice_payment(
-                    log.erp_document,
-                    log.transaction_amount,
-                )
-                frappe.logger().info(
-                    "Bank payment completed: "
-                    f"Transaction={log.name}, "
-                    f"Invoice={log.erp_document}, "
-                    f"Amount={log.transaction_amount}, "
-                    f"Total Paid={payment_result['amount_paid']}, "
-                    f"Grand Total={payment_result['grand_total']}, "
-                    f"Status={payment_result['payment_status']}"
-                )
-            except Exception:
-                frappe.log_error(
-                    title=(
-                        "Bank Payment Scheduler - "
-                        "Purchase Invoice Update Failed"
-                    ),
-                    message=(
-                        f"Transaction Log: {log.name}\n"
-                        f"Purchase Invoice: {log.erp_document}\n"
-                        f"Transaction Amount: "
-                        f"{log.transaction_amount}\n\n"
-                        f"{frappe.get_traceback()}"
-                    ),
-                )
-        elif not is_first_completion and previous_status == "COMPLETED":
-            frappe.logger().info(
-                "Bank payment already completed; "
-                "ERP payment amount update skipped: "
-                f"Transaction={log.name}, "
-                f"Payment Request={log.payment_request_id}"
+            update_purchase_invoice_payment(
+                log.erp_document,
+                log.transaction_amount,
             )
+
         return
 
-    frappe.log_error(
-        title="Bank Payment Scheduler - Unknown Payment Status",
-        message=(
-            f"Transaction Log: {log.name}\n"
-            f"Payment Request: {log.payment_request_id}\n"
-            f"Payment Status: {payment_status}\n"
-            f"Response: {frappe.as_json(response)}"
-        ),
+    log.save(ignore_permissions=True)
+
+    if (
+        log.erp_doctype == "Purchase Invoice"
+        and log.erp_document
+    ):
+        if payment_status == "EXPIRED":
+            update_purchase_invoice_status(
+                log.erp_document,
+                "Expired",
+            )
+
+        elif payment_status == "FAILED":
+            update_purchase_invoice_status(
+                log.erp_document,
+                "Failed",
+            )
+
+        elif payment_status == "REJECTED":
+            update_purchase_invoice_status(
+                log.erp_document,
+                "Rejected",
+            )
+
+        elif payment_status == "ERROR":
+            update_purchase_invoice_status(
+                log.erp_document,
+                "Failed",
+            )
+
+        elif payment_status in (
+            "INITIATED",
+            "PENDING",
+        ) and log.otp_status == "Pending":
+            update_purchase_invoice_status(
+                log.erp_document,
+                "OTP Pending",
+            )
+
+        elif payment_status in (
+            "INITIATED",
+            "PENDING",
+        ) and log.otp_status == "Verified":
+            update_purchase_invoice_status(
+                log.erp_document,
+                "Processing",
+            )
+
+        elif payment_status == "PROCESSING":
+            update_purchase_invoice_status(
+                log.erp_document,
+                "Processing",
+            )
+
+    update_purchase_invoice_transaction(
+        log
     )
+
 
 def update_payment_status():
     logs = frappe.get_all(
@@ -392,32 +577,42 @@ def update_payment_status():
     )
 
     if not logs:
-        frappe.logger().info("Bank Payment Scheduler: No transactions found.")
+        frappe.logger().info(
+            "Bank Payment Scheduler: "
+            "No transactions found."
+        )
         return
 
-    frappe.logger().info(f"Bank Payment Scheduler: {len(logs)} transaction(s) found.")
-
-    successful = 0
+    processed = 0
     failed = 0
 
     for log_data in logs:
         try:
-            log = frappe.get_doc(
-                "Bank Transaction Log",
-                log_data.name,
+            process_transaction_log(
+                frappe.get_doc(
+                    "Bank Transaction Log",
+                    log_data.name,
+                )
             )
-            process_transaction_log(log)
-            successful += 1
+
+            processed += 1
+
         except Exception:
             failed += 1
+            frappe.db.rollback()
             frappe.log_error(
                 title="Bank Payment Scheduler - Transaction Processing Error",
                 message=(
-                    f"Transaction Log: {log_data.name}\n"
-                    f"Payment Request: {log_data.payment_request_id}\n\n"
+                    f"Transaction Log: "
+                    f"{log_data.name}\n"
+                    f"Payment Request: "
+                    f"{log_data.payment_request_id}\n\n"
                     f"{frappe.get_traceback()}"
                 ),
             )
-            continue
 
-    frappe.logger().info(f"Bank Payment Scheduler finished: Processed={successful}, Errors={failed}")
+    frappe.logger().info(
+        "Bank Payment Scheduler finished: "
+        f"Processed={processed}, "
+        f"Errors={failed}"
+    )

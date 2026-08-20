@@ -75,39 +75,46 @@ function show_payment_dialog(
         return;
     }
 
-    const bank_options = bank_accounts.map(account => {
-        let label = account.account_name || account.name;
+    const bank_options = bank_accounts.map(
+        account => {
+            let label = account.account_name || account.name;
 
-        if (account.bank) {
-            label += ` - ${account.bank}`;
+            if (account.bank) {
+                label += ` - ${account.bank}`;
+            }
+
+            if (account.bank_account_no) {
+                label +=
+                    ` (${account.bank_account_no})`;
+            }
+
+            return {
+                label: label,
+                value: account.name
+            };
         }
+    );
 
-        if (account.bank_account_no) {
-            label += ` (${account.bank_account_no})`;
-        }
+    const beneficiary_options =
+        beneficiary_accounts.map(
+            account => {
+                let label = account.account_name || account.name;
 
-        return {
-            label: label,
-            value: account.name
-        };
-    });
+                if (account.bank) {
+                    label += ` - ${account.bank}`;
+                }
 
-    const beneficiary_options = beneficiary_accounts.map(account => {
-        let label = account.account_name || account.name;
+                if (account.bank_account_no) {
+                    label +=
+                        ` (${account.bank_account_no})`;
+                }
 
-        if (account.bank) {
-            label += ` - ${account.bank}`;
-        }
-
-        if (account.bank_account_no) {
-            label += ` (${account.bank_account_no})`;
-        }
-
-        return {
-            label: label,
-            value: account.name
-        };
-    });
+                return {
+                    label: label,
+                    value: account.name
+                };
+            }
+        );
 
     const dialog = new frappe.ui.Dialog({
         title: "Bank Payment",
@@ -157,8 +164,6 @@ function show_payment_dialog(
         primary_action_label: "Continue",
         primary_action(values) {
             const amount = flt(values.payment_amount);
-            const source_account = values.source_account;
-            const beneficiary_account = values.beneficiary_account;
 
             if (amount <= 0) {
                 frappe.msgprint({
@@ -178,7 +183,7 @@ function show_payment_dialog(
                 return;
             }
 
-            if (!source_account) {
+            if (!values.source_account) {
                 frappe.msgprint({
                     title: "Bank Account Required",
                     message: "Please select a company bank account.",
@@ -187,7 +192,7 @@ function show_payment_dialog(
                 return;
             }
 
-            if (!beneficiary_account) {
+            if (!values.beneficiary_account) {
                 frappe.msgprint({
                     title: "Seller Account Required",
                     message: "Please select a seller bank account.",
@@ -201,8 +206,8 @@ function show_payment_dialog(
             start_bank_payment(
                 frm,
                 amount,
-                source_account,
-                beneficiary_account
+                values.source_account,
+                values.beneficiary_account
             );
         }
     });
@@ -257,13 +262,6 @@ function show_otp_dialog(
     const dialog = new frappe.ui.Dialog({
         title: "Verify Bank Payment",
         fields: [
-            {
-                fieldname: "request_id",
-                fieldtype: "Data",
-                label: "Payment Request ID",
-                default: payment_data.request_id,
-                read_only: 1
-            },
             {
                 fieldname: "source_account",
                 fieldtype: "Data",
@@ -332,7 +330,7 @@ function verify_bank_payment_otp(
             beneficiary_account: beneficiary_account
         },
         freeze: true,
-        freeze_message: "Validating OTP and submitting payment...",
+        freeze_message: "Validating OTP...",
         callback(response) {
             const data = response.message;
 
@@ -344,7 +342,7 @@ function verify_bank_payment_otp(
 
             frappe.msgprint({
                 title: "OTP Verified",
-                message: "OTP has been successfully verified. Payment details have been sent to the Integration site for processing.",
+                message: "OTP has been successfully verified. The payment request is queued for processing.",
                 indicator: "green"
             });
 
