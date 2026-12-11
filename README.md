@@ -1,40 +1,66 @@
-### ERP Next Customization
+# ERPNext Customization for Bank Payment Integration
 
-To customize ERP Next to Integrate it with Bank Sites through Integration Site
+`erpnext_customization` is a Frappe application intended to extend ERPNext's Purchase Invoice payment workflow by communicating with a separate integration app that represents bank-side payment operations.
 
-### Installation
+The codebase includes whitelisted payment methods, custom DocTypes for integration credentials and transaction logs, a Purchase Invoice child-table DocType, and scheduled transaction-status processing.
 
-You can install this app using the [bench](https://github.com/frappe/bench) CLI:
+## Main components
+
+- **Integration Site API** — stores the API key and API secret used to authenticate requests to the integration site.
+- **Bank Transaction Log** — records transaction identifiers, dates, payment status, amounts, beneficiary/source account details, bank response data, OTP status, and the related ERPNext document.
+- **Purchase Invoice Child Table** — stores transaction details associated with a Purchase Invoice, including transaction ID, status, OTP status, amount, and beneficiary account.
+- **Payment API** — `erp_next_customization/api/payment.py` contains whitelisted methods to retrieve payment accounts, start a bank payment, and validate the OTP for a payment request.
+- **Scheduler utilities** — `utils/scheduler.py` contains helpers to call the integration API, update transaction records and Purchase Invoice payment information, map response statuses, check OTP expiry, and process transaction logs.
+
+## Technology
+
+- Frappe Framework v16
+- ERPNext
+- Python
+- Frappe DocTypes and whitelisted methods
+- HTTP requests between the ERPNext site and the integration site
+- Scheduled jobs configured through Frappe hooks
+
+## Prerequisites
+
+- A working Frappe v16 bench
+- ERPNext installed on the target site
+- The companion `frappe_PAYMENT_project_Integration` app available and configured
+- API credentials and network connectivity between the two sites
+
+## Install
 
 ```bash
-cd $PATH_TO_YOUR_BENCH
-bench get-app $URL_OF_THIS_REPO --branch version-16
-bench install-app erpnext_customization
+cd /path/to/frappe-bench
+bench get-app https://github.com/KARTHIKEYAN-GHOST/frappe_PAYMENT_project_ERPNext_Customization.git --branch version-16
+bench --site your-site-name install-app erpnext_customization
+bench --site your-site-name migrate
 ```
 
-### Contributing
+Install ERPNext and the integration app according to the deployment design. Replace the site name and branch with values matching your environment.
 
-This app uses `pre-commit` for code formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
+## Configuration
+
+Create/configure the Integration Site API record with credentials for the integration site. Configure the corresponding bank/payment settings on the integration app. Keep API secrets out of source control and restrict access to credential-bearing DocTypes.
+
+The payment flow depends on matching identifiers and status values between the two apps. Review the API methods and scheduler mapping functions before connecting to a real bank service.
+
+## Development
 
 ```bash
-cd apps/erpnext_customization
+cd /path/to/frappe-bench
+bench start
+```
+
+The app repository includes pre-commit configuration and GitHub Actions workflows. From the app directory:
+
+```bash
 pre-commit install
 ```
 
-Pre-commit is configured to use the following tools for checking and formatting your code:
+## Important notes
 
-- ruff
-- eslint
-- prettier
-- pyupgrade
-### CI
-
-This app can use GitHub Actions for CI. The following workflows are configured:
-
-- CI: Installs this app and runs unit tests on every push to `develop` branch.
-- Linters: Runs [Frappe Semgrep Rules](https://github.com/frappe/semgrep-rules) and [pip-audit](https://pypi.org/project/pip-audit/) on every pull request.
-
-
-### License
-
-mit
+- This repository contains application-side integration logic; it is not itself a bank API implementation.
+- The companion integration app includes a mock-bank implementation. Do not interpret successful mock responses as proof of a real banking integration.
+- Payment processing is security-sensitive. Review authentication, authorization, idempotency, request signing, amount validation, replay protection, OTP handling, audit logging, and failure/reversal behavior before production use.
+- Confirm scheduler configuration and test the full cross-site flow in a non-production environment before processing real payments.
